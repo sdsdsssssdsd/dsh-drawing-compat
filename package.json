@@ -9,10 +9,11 @@
     "packages/dsh-image-relay"
   ],
   "scripts": {
-    "test": "node --test packages/cli/test/detect.test.mjs packages/cli/test/render.test.mjs packages/cli/test/relay.test.mjs packages/cli/test/integrations.test.mjs packages/dsh-image-relay/test/drawing-tool.test.mjs",
+    "test": "node --test packages/cli/test/detect.test.mjs packages/cli/test/render.test.mjs packages/cli/test/typora.test.mjs packages/cli/test/relay.test.mjs packages/cli/test/integrations.test.mjs packages/dsh-image-relay/test/drawing-tool.test.mjs",
     "test:smoke": "node packages/cli/test/smoke.mjs",
     "doctor": "node packages/cli/bin/drawing-compat.mjs doctor",
     "validate:mermaid": "node scripts/validate-mermaid-matrix.mjs",
+    "validate:typora": "node scripts/validate-typora-matrix.mjs",
     "install:agents": "node packages/cli/bin/drawing-compat.mjs integrations",
     "agents:check": "node packages/cli/bin/drawing-compat.mjs integrations --check"
   },

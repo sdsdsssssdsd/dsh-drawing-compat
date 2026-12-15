@@ -17,12 +17,13 @@ export const END = '<!-- drawing-compat:end -->'
 export const INSTRUCTION_BLOCK = `${START}
 ## 绘图统一入口（drawing-compat，默认使用）
 
-无论用哪个模型、哪个宿主，用户要画图时先走本项目的绘图兼容层，不要先调用通用图片生成工具：
+无论哪个模型、哪个宿主，画图先走绘图兼容层，不要默认用通用位图生图工具：
 
-- **DSH 宿主**：原生工具名 \`drawing_render\`（由 \`dsh-image-relay\` 绘图兼容层插件注册）。传入 \`input\`、\`mode\`、\`to\` 等；流程/架构/时序/状态/类/ER 等结构化图优先 Mermaid，页面信息图用 HTML，位图参考/创意视觉才用 \`mode=relay\`。
-- **其他 AI / CLI / 脚本**：终端执行 \`drawing-compat render <input> --to svg|png|pdf|html --json\`；也可直接调用仓库里的 \`node packages/cli/bin/drawing-compat.mjs render … --json\`。Mermaid 支持 \`.mmd\` 或带 \`\`\`mermaid 围栏的 Markdown；HTML 支持 \`.html\` + 可选 \`--selector\`；位图参考才用 \`--mode relay --prompt "…"\`。
-- **默认路由**：流程/架构/时序/状态/类图/ER/甘特/时间线/思维导图等 → Mermaid 可编辑矢量；自定义页面/信息图 → HTML（可导出 PNG/PDF，源保留）；封面/氛围/参考稿 → relay。不要在还有可编辑矢量路径时只交一张位图。
-- **交付证据**：检查返回的 \`ok\`、\`primaryPath\`、\`artifacts\`；PNG 只是预览时同时给出可编辑源（\`.mmd\` / \`.html\`）与 SVG。细节、类别矩阵、示例见本仓库 \`skills/drawing-compat/SKILL.md\` 与 \`docs/MERMAID-SUPPORT.md\`。
+- **DSH 宿主**：原生工具名 \`drawing_render\`（由 \`dsh-image-relay\` 注册）。传入 \`input\`、\`mode\`、\`to\`，可选 \`renderer\`、\`index\`、\`out_dir\`。流程/架构/时序/状态/类/ER 等结构化图走 Mermaid；页面信息图走 HTML；只有封面、氛围图、位图参考才用 \`mode=relay\`。
+- **其他 AI / CLI / 脚本**：\`drawing-compat render <input> … --json\`（不在 PATH 时 \`node packages/cli/bin/drawing-compat.mjs render … --json\`）。Mermaid 输入 \`.mmd\` 或含 \`\`\`mermaid 围栏的 \`.md\`；HTML 输入 \`.html\` 可加 \`--selector\`；位图参考用 \`--mode relay --prompt "…"\`。
+- **Mermaid 默认优先本机 Typora 同源**：不指定 \`renderer\`（或 \`renderer=auto\`）且发现本机导出器时，先复用它的 Mermaid 导出；格式 \`png|pdf|html\`，默认 PNG 2×、主题 github.css；\`.md\` 用 \`index\`（从 1 起，默认 1）选图；产物默认写到输入旁的 \`mermaid-export/\`（\`--out-dir\` 可指定根目录）。原件 \`.mmd\`/\`.md\` 是可编辑源；要独立 SVG/自定义主题/缩放用 \`renderer=portable\`。缺导出器，或同源 PNG 经像素校验为纯白时，auto 才转便携重出并在 \`warnings/fallback\` 明示（\`engine:"mermaid"\`，不是 Typora 同源）；显式 \`renderer=typora\` 不替换、直接报类型化错误。
+- **其余路由**：自定义页面/信息图 → \`mode=html\`，\`to=png|pdf|html\`；封面/氛围/参考稿 → relay。不要在还有可编辑源路径时只交一张位图。
+- **交付证据**：核对回执 \`ok/engine/renderer/primaryPath/artifacts/warnings/degraded/fallback\`；Typora 回执 engine=\`typora\`，PNG 是位图但可重导出；同时给出可编辑源与导出目录。\`info\` 仅版本占位（降级成功），不要把占位图或纯白 PNG 当正式图；ZenUML 在本机独立导出器不可用。细节见 \`skills/drawing-compat/SKILL.md\`、\`docs/ARCHITECTURE.md\`、\`docs/MERMAID-SUPPORT.md\`。
 
 ${END}`
 
@@ -47,7 +48,7 @@ export function upsertBlock(existing, block) {
 }
 
 function cursorRule(block) {
-  return `---\ndescription: drawing-compat unified drawing entry (Mermaid, HTML, image-relay)\nglobs: "**/*"\nalwaysApply: true\n---\n\n${block}\n`
+  return `---\ndescription: drawing-compat unified drawing entry (Typora-exact Mermaid, HTML, image-relay)\nglobs: "**/*"\nalwaysApply: true\n---\n\n${block}\n`
 }
 
 export function getTargets(home = os.homedir(), root = repoRoot) {

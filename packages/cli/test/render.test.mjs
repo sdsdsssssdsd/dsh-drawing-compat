@@ -34,7 +34,7 @@ test('mermaid unified branch: SVG + HTML + editable source, multi-diagram collec
       '```',
     ].join('\n'))
     const out = path.join(dir, 'collection.svg')
-    const r = await renderDrawing({ input, out, theme: 'paper', title: '集合测试', timeoutMs: 30000 })
+    const r = await renderDrawing({ input, out, renderer: 'portable', theme: 'paper', title: '集合测试', timeoutMs: 30000 })
     assert.equal(r.ok, true)
     assert.equal(r.branch, 'mermaid')
     assert.equal(r.format, 'svg')
@@ -60,7 +60,7 @@ test('mermaid → PNG keeps editable vector sibling and PNG magic + dimensions',
   const dir = tempDir()
   try {
     const out = path.join(dir, 'flow-preview.png')
-    const r = await renderDrawing({ input: path.join(examples, 'flow.mmd'), to: 'png', out, title: '绘图兼容层路由', timeoutMs: 30000, scale: 1 })
+    const r = await renderDrawing({ input: path.join(examples, 'flow.mmd'), to: 'png', out, renderer: 'portable', title: '绘图兼容层路由', timeoutMs: 30000, scale: 1 })
     assert.equal(r.format, 'png')
     assert.equal(r.primaryPath, out)
     assert.equal(r.vector, false)
@@ -87,7 +87,7 @@ test('mermaid → PDF starts with %PDF and keeps source + SVG', async () => {
   const dir = tempDir()
   try {
     const out = path.join(dir, 'flow.pdf')
-    const r = await renderDrawing({ input: path.join(examples, 'flow.mmd'), to: 'pdf', out, timeoutMs: 30000 })
+    const r = await renderDrawing({ input: path.join(examples, 'flow.mmd'), to: 'pdf', out, renderer: 'portable', timeoutMs: 30000 })
     assert.equal(r.format, 'pdf')
     assert.equal(r.editable, true)
     assert.equal(fs.readFileSync(out).subarray(0, 5).toString('ascii'), '%PDF-')
@@ -141,7 +141,7 @@ test('errors: missing file, no Mermaid fence, mismatched extension are typed', a
     fs.writeFileSync(plain, '# no diagrams here')
     await assert.rejects(() => renderDrawing({ input: plain }), (e) => e.code === 'NO_MERMAID_BLOCK')
     const badOut = path.join(dir, 'wrong.pdf')
-    await assert.rejects(() => renderDrawing({ input: path.join(examples, 'flow.mmd'), to: 'png', out: badOut }), (e) => e.code === 'OUTPUT_FORMAT_MISMATCH')
+    await assert.rejects(() => renderDrawing({ input: path.join(examples, 'flow.mmd'), to: 'png', out: badOut, renderer: 'portable' }), (e) => e.code === 'OUTPUT_FORMAT_MISMATCH')
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

@@ -7,6 +7,7 @@ import { resolveTheme } from './themes.js'
 import { launchBrowser, renderMermaidBlocks } from './browser.js'
 import { buildDiagramHtml, serializeSvgDocument } from './html.js'
 import { relayRender } from './relay.js'
+import { configuredRenderer, resolveTyporaSetup, renderMermaidWithTypora } from './typora.js'
 
 const OUTPUT_EXT = { png: '.png', svg: '.svg', pdf: '.pdf', html: '.html' }
 
@@ -326,8 +327,44 @@ export async function renderDrawing(options = {}) {
       })
     }
     if (!input) throw new DrawingCompatError('INPUT_REQUIRED', 'mermaid/html 分支需要输入文件路径')
-    const theme = resolveTheme(options.theme || 'paper')
-    if (branch === 'mermaid') return await renderMermaid({ ...options, input }, theme)
+    if (branch === 'mermaid') {
+      const renderer = configuredRenderer(options)
+      if (renderer !== 'portable') {
+        const setup = resolveTyporaSetup()
+        if (setup.available) {
+          try {
+            return await renderMermaidWithTypora(options, setup, input, [])
+          } catch (error) {
+            if (renderer === 'auto' && error instanceof DrawingCompatError && error.code === 'TYPORA_BLANK_OUTPUT') {
+              const portableOptions = { ...options, input }
+              if (!portableOptions.out && options.outDir) {
+                const to = String(options.to || 'png').toLowerCase()
+                portableOptions.out = path.join(path.resolve(String(options.outDir)), `${path.parse(input).name}${OUTPUT_EXT[to] || '.png'}`)
+              }
+              try {
+                const result = await renderMermaid(portableOptions, resolveTheme(options.theme || 'paper'))
+                result.warnings = [...(result.warnings || []), `Typora 独立导出器对 ${error.details?.diagramType || '该图类'} 返回纯白 PNG；auto 模式已切换到便携 Mermaid 重新渲染，样式与 Typora 同源不同，空白 Typora 产物未作为结果交付。`]
+                result.requestedRenderer = 'auto'
+                result.fallback = { from: 'typora', reason: error.code, diagramType: error.details?.diagramType || '' }
+                return result
+              } catch {
+                throw error
+              }
+            }
+            throw error
+          }
+        }
+        if (renderer === 'typora') {
+          throw new DrawingCompatError('TYPORA_NOT_AVAILABLE', '找不到本机 Typora 的自定义导出器。请确认 Typora 的 mermaid-export-menu.js / ROOT 与 export_html_pdf.py 可用，或设置 DRAWING_COMPAT_TYPORA_ROOT；临时便携模式可显式传 renderer=portable。', { setup })
+        }
+        const theme = resolveTheme(options.theme || 'paper')
+        const result = await renderMermaid({ ...options, input }, theme)
+        result.warnings = [...(result.warnings || []), '未检测到本机 Typora 导出器，已回退到便携 Mermaid；样式与 Typora 不保证逐像素一致。']
+        return result
+      }
+      const theme = resolveTheme(options.theme || 'paper')
+      return await renderMermaid({ ...options, input }, theme)
+    }
     if (branch === 'html') return await renderHtml({ ...options, input })
     throw new DrawingCompatError('UNSUPPORTED_BRANCH', `未知分支 "${branch}"；可用：mermaid, html, relay`)
   } catch (error) {

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { findBrowser, mermaidScriptPath } from './browser.js'
 import { relayStatus } from './relay.js'
 import { sniffKind, extractMermaidBlocks } from './detect.js'
+import { resolveTyporaSetup } from './typora.js'
 
 const require = createRequire(import.meta.url)
 
@@ -33,6 +34,8 @@ export async function doctor({ relayUrl = '', json = false } = {}) {
     mermaid: { runtimePath: '', bytes: 0 },
     browser: { path: '', available: false },
     relay: {},
+    typora: {},
+    mermaidBackend: '',
     recommendedBranch: '',
   }
   try {
@@ -49,7 +52,17 @@ export async function doctor({ relayUrl = '', json = false } = {}) {
     report.browser = { path: '', available: false, error: String(error?.message || error) }
   }
   report.relay = await relayStatus({ relayUrl })
-  if (report.mermaid.bytes > 0 && report.browser.available) report.recommendedBranch = 'mermaid/html-ready; relay=' + (report.relay.ok ? 'available' : 'unavailable')
+  const typora = resolveTyporaSetup()
+  report.typora = {
+    available: typora.available,
+    root: typora.root,
+    exporter: typora.exporter,
+    python: typora.python,
+    pngScale: 2,
+    theme: 'github.css',
+  }
+  report.mermaidBackend = typora.available ? 'typora-exact' : 'portable'
+  if (report.mermaid.bytes > 0 && report.browser.available) report.recommendedBranch = `mermaid=${report.mermaidBackend}; html=ready; relay=` + (report.relay.ok ? 'available' : 'unavailable')
   else report.recommendedBranch = 'repair-required'
   if (json) console.log(JSON.stringify(report, null, 2))
   else {
@@ -60,6 +73,8 @@ export async function doctor({ relayUrl = '', json = false } = {}) {
     console.log(`  Browser       ${report.browser.available ? report.browser.path : 'NOT FOUND'}`)
     console.log(`  image-relay   ${report.relay.ok ? `OK · ${report.relay.url}` : `OFFLINE · ${report.relay.url}${report.relay.error ? ' · ' + report.relay.error : ''}`}`)
     console.log(`  vector lane   ${report.mermaid.bytes > 0 && report.browser.available ? 'READY' : 'NOT READY'}`)
+    console.log(`  Mermaid 默认  ${typora.available ? `Typora 同源（github.css · PNG 2×） · ${typora.exporter}` : 'portable fallback（未发现本机 Typora 导出器）'}`)
+    if (typora.available) console.log(`  Typora        root=${typora.root} · python=${typora.python}`)
     console.log(`  raster lane   ${report.relay.ok ? 'READY' : 'OFFLINE (optional for vector diagrams)'}`)
   }
   return report

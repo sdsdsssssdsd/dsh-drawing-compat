@@ -12,7 +12,8 @@ const VERSION = '2.0.0'
 const HELP = `drawing-compat ${VERSION} — 所有 AI 共用的统一绘图入口
 
 分支（自动按输入判定）：
-  mermaid   .mmd/.mermaid，或 Markdown 中的 \`\`\`mermaid 围栏；输出可编辑 SVG/HTML/PNG/PDF
+  mermaid   .mmd/.mermaid，或 Markdown 中的 \`\`\`mermaid 围栏；默认直接调用本机 Typora
+            的同一导出器（github.css，PNG 2× / PDF / HTML），目录同样用 mermaid-export
   html      .html/.htm 页面；输出 HTML/PNG/PDF
   relay     文字 prompt 或参考图，经本机 image-relay 出位图参考稿
 
@@ -26,11 +27,15 @@ const HELP = `drawing-compat ${VERSION} — 所有 AI 共用的统一绘图入�
 
 render 选项：
   --mode auto|mermaid|html|relay   强制分支或自动路由（默认 auto）
-  --to png|svg|pdf|html            输出格式（默认按 --out 扩展名；否则 png）
-  --out <路径或目录>                输出位置；Mermaid 的源/矢量/HTML 会作为同栈产物一起归档
-  --theme paper|neutral|forest|dark|default|base
-  --title <文字>                    图题（仅 Mermaid）
-  --scale <数字>                    PNG 设备像素比（默认 2）
+  --renderer auto|typora|portable  Mermaid：默认 auto（有本机 Typora 导出器就同源调用；没有才回退）
+  --to png|pdf|html                默认 Mermaid→png（Typora 2×）；html 分支另有 svg 拒绝提示
+  --out <路径>                     单文件输出（portable Mermaid / HTML / relay）
+  --out-dir <目录>                 Mermaid 导出根；默认 <输入所在目录>/mermaid-export
+                                   （与 Typora 菜单一致；里面 png/ 存 @2x.png，另出 HTML/PDF、_manifest.tsv）
+  --index <序号>                   Markdown 中选第几幅 Mermaid（从 1 开始；与 Typora 右键所选的图对应）
+  --theme paper|neutral|forest|dark|default|base  portable 主题；Typora 同源固定本机皮肤
+  --title <文字>                    裸 .mmd 转 Markdown 时的标题
+  --scale <数字>                    portable PNG 设备像素比；Typora 同源 PNG 固定 2×
   --width/--height <像素>           HTML 分支视口（默认 1440×900）
   --selector <CSS>                  HTML 分支只截某个元素
   --wait-ms <毫秒>                  HTML 截图前额外等待
@@ -41,8 +46,9 @@ render 选项：
   --json                            机器可读结果
 
 示例：
-  drawing-compat render examples/flow.mmd --to svg --out out/flow.svg
-  drawing-compat render docs/guide.md --to pdf --out out/guide.pdf
+  drawing-compat render examples/flow.mmd                     # → examples/mermaid-export/{png,html,...}
+  drawing-compat render examples/diagrams.md --to pdf --index 2 --out-dir out/typora-pdf
+  drawing-compat render examples/flow.mmd --renderer portable --to svg --out out/flow.svg
   drawing-compat render page.html --to png --out out/page.png --selector .figure
   drawing-compat render --prompt "论文机制图参考构图" --out out/ref.png
 `
@@ -144,7 +150,10 @@ async function main() {
         mode: { type: 'string', default: 'auto' },
         to: { type: 'string' },
         out: { type: 'string' },
-        theme: { type: 'string', default: 'paper' },
+        theme: { type: 'string' },
+        renderer: { type: 'string' },
+        'out-dir': { type: 'string' },
+        index: { type: 'string' },
         title: { type: 'string' },
         scale: { type: 'string' },
         width: { type: 'string' },
@@ -177,6 +186,9 @@ async function main() {
     to: values.to,
     out: values.out,
     theme: values.theme,
+    renderer: values.renderer,
+    outDir: values['out-dir'],
+    index: values.index,
     title: values.title,
     scale: values.scale ? Number(values.scale) : undefined,
     width: values.width ? Number(values.width) : undefined,

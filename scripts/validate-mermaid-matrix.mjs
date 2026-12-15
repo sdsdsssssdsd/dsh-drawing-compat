@@ -1,20 +1,19 @@
 #!/usr/bin/env node
-// Reproducible capability evidence for drawing-compat's Mermaid branch.
-// Each case goes through the SAME browser renderer used by renderDrawing().
+// Reproducible capability evidence for drawing-compat's PORTABLE Mermaid branch.
+// Each supported case goes through the SAME browser renderer used by
+// renderDrawing({renderer:'portable'}). The default Typora-exact branch has its
+// own on-demand validation script, validate-typora-matrix.mjs.
 // Usage: node scripts/validate-mermaid-matrix.mjs [--out out/matrix]
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { renderMermaidBlocks } from '../packages/cli/src/browser.js'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const outIndex = process.argv.indexOf('--out')
-const outDir = path.resolve(root, outIndex >= 0 ? process.argv[outIndex + 1] : 'out/matrix')
-fs.mkdirSync(outDir, { recursive: true })
-
-// Minimal, readable cases that exercise parser + layout + SVG emission. ASCII
-// identifiers/labels are used for the most syntax-sensitive categories; the
-// Chinese-label path is covered by examples/ and the integration tests.
+// The 30-case capability vocabulary is shared with the local Typora gallery.
+// ZenUML is a Typora-bundled external renderer, not part of Mermaid's package,
+// so it is listed here but deliberately excluded from the portable run.
+// Minimal, readable cases exercise parser + layout + SVG emission. Chinese
+// labels are retained where they are part of the actual usable syntax.
 export const CASES = [
   { id: 'flowchart', type: 'flowchart-v2', source: `flowchart LR
  A["开始"] --> B{"判断"}
@@ -152,17 +151,71 @@ Infographic,PNG,25` },
  Person(user, "用户 / AI Agent", "提交绘图请求")
  System(entry, "drawing-compat", "统一绘图入口")
  System_Ext(relay, "image-relay", "位图参考分支")
- Rel(user, entry, "render / drawing_render")
- Rel(entry, relay, "位图请求")` },
+  Rel(user, entry, "render / drawing_render")
+  Rel(entry, relay, "位图请求")` },
+  { id: 'flowchart-elk', type: 'flowchart-elk', source: `flowchart-elk
+ A["需求评审"] --> B["开发"]
+ B --> C["测试"]
+ C --> D["发布"]` },
+  { id: 'venn', type: 'venn', source: `venn-beta
+ title "什么是好需求"
+ set Desirable["用户想要"]
+ set Feasible["技术可行"]
+ set Viable["商业可行"]
+ union Desirable,Feasible,Viable["该做"]` },
+  { id: 'ishikawa', type: 'ishikawa', source: `ishikawa-beta
+ 效果不好
+   流程
+     评审太晚
+   工具
+     缺自动化
+   人
+     新人上手慢` },
+  { id: 'eventmodeling', type: 'eventmodeling', source: `eventmodeling
+
+ tf 01 ui CartUI
+ tf 02 cmd AddItem
+ tf 03 evt ItemAdded` },
+  { id: 'swimlane', type: 'swimlane', source: `swimlane-beta
+ lane1
+ lane2
+ A[点击下单] --> B[请求接口]` },
+  { id: 'agentflow-beta', type: 'agentflow', source: `agentflow-beta TB
+  weekday[/"工作日 09:00"/]@{ trigger: "schedule", cron: "0 9 * * 1-5" }
+
+  flow triage["问题分诊"]@{ model: "claude-sonnet-4-5" }
+    read["读取问题"]@{ instruction: "列出昨天以来新开的 issue。" }
+    kind{"有 bug 吗?"}
+    label["打标签"]@{ instruction: "给 bug 加上优先级标签。" }
+    read --> kind
+    kind -- yes --> label
+  end
+
+  weekday --> triage` },
+  { id: 'info', type: 'info', source: `info` },
+  { id: 'zenuml', type: 'zenuml', portable: false, reason: 'ZenUML is an external renderer bundled with Typora, not part of mermaid@12.4.1', source: `zenuml
+  "小明"->"小红": 稿子好了吗?
+  "小红"->"小明": 周五给你` },
 ]
 
+export async function runPortableMatrix({ root, outDir }) {
+fs.mkdirSync(outDir, { recursive: true })
 const rows = []
 let failed = 0
+let passed = 0
+let skipped = 0
 for (let i = 0; i < CASES.length; i++) {
   const c = CASES[i]
   const base = `${String(i + 1).padStart(2, '0')}-${c.id}`
   fs.writeFileSync(path.join(outDir, `${base}.mmd`), c.source + '\n', 'utf8')
   const row = { id: c.id, expectedType: c.type, source: `${base}.mmd`, ok: false }
+  if (c.portable === false) {
+    skipped++
+    Object.assign(row, { ok: null, supported: false, reason: c.reason })
+    rows.push(row)
+    console.log(`SKIP ${String(i + 1).padStart(2, '0')} ${c.id.padEnd(13)} external renderer not bundled in portable Mermaid`)
+    continue
+  }
   try {
     const rendered = await renderMermaidBlocks([{ source: c.source }], { theme: 'paper', timeoutMs: 30000 })
     const d = rendered.diagrams[0]
@@ -170,6 +223,7 @@ for (let i = 0; i < CASES.length; i++) {
     const svgFile = `${base}.svg`
     fs.writeFileSync(path.join(outDir, svgFile), d.svg, 'utf8')
     Object.assign(row, { ok: true, diagramType: d.diagramType, width: d.width, height: d.height, svgBytes: Buffer.byteLength(d.svg), svg: svgFile })
+    passed++
     console.log(`PASS ${String(i + 1).padStart(2, '0')} ${c.id.padEnd(13)} type=${d.diagramType.padEnd(14)} ${d.width}x${d.height} ${row.svgBytes} bytes`)
   } catch (error) {
     failed++
@@ -184,10 +238,22 @@ const receipt = {
   mermaidVersion: JSON.parse(fs.readFileSync(path.join(root, 'node_modules/mermaid/package.json'), 'utf8')).version,
   theme: 'paper',
   total: CASES.length,
-  passed: CASES.length - failed,
+  supportedByPortable: CASES.length - skipped,
+  passed,
   failed,
+  unsupported: rows.filter((row) => row.supported === false),
   rows,
 }
 fs.writeFileSync(path.join(outDir, 'matrix.receipt.json'), JSON.stringify(receipt, null, 2) + '\n', 'utf8')
-console.log(`\nMermaid ${receipt.mermaidVersion}: ${receipt.passed}/${receipt.total} passed -> ${path.relative(root, outDir)}`)
-process.exitCode = failed ? 1 : 0
+console.log(`\nMermaid ${receipt.mermaidVersion} portable: ${receipt.passed}/${receipt.supportedByPortable} supported passed; ${receipt.unsupported.length} external unsupported (${receipt.unsupported.map((row) => row.id).join(', ')}) -> ${path.relative(root, outDir)}`)
+return receipt
+}
+
+const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+if (invokedDirectly) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const outIndex = process.argv.indexOf('--out')
+  const outDir = path.resolve(root, outIndex >= 0 ? process.argv[outIndex + 1] : 'out/matrix')
+  const receipt = await runPortableMatrix({ root, outDir })
+  process.exitCode = receipt.failed ? 1 : 0
+}

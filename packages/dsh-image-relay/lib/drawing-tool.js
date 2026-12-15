@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { renderDrawing } from '../../cli/src/render.js'
+import { resolveTyporaSetup } from '../../cli/src/typora.js'
 
 async function loadDefineTool() {
   try {
@@ -28,11 +29,12 @@ async function loadDefineTool() {
 const TOOL_DESCRIPTION = `统一的绘图兼容层入口（drawing-compat）。当用户要画任何图、流程图、架构图、时序图、状态图、类图、ER 图、甘特图、时间线、思维导图、数据关系或可视化页面时优先调用本工具，不要先找 generate_image。
 
 路由规则：
-- 流程/架构/时序/状态/类图/ER/甘特/时间线/思维导图等结构化图示：传 input=.mmd 或在 Markdown 中写 mermaid 围栏，mode=mermaid，to=svg|html|pdf|png。可直接编辑源文件后重跑，SVG/PDF/HTML 保留矢量。
+- 流程/架构/时序/状态/类图/ER/甘特/时间线/思维导图等结构化图示：传 input=.mmd 或在 Markdown 中写 mermaid 围栏，mode=mermaid。默认 renderer=auto/typora 会直接调用本机 Typora 的同一个导出器：github.css、PNG 固定 2×、原生导出格式只有 png|pdf|html。不要再传旧的自定义 SVG 请求或单文件 out 路径；用 out_dir 指定导出根，用 index 选择 Markdown 中第几幅图（从 1 起）。默认根是输入所在目录的 mermaid-export，png/ 子目录里是 @2x.png，同时有 HTML/PDF/_manifest.tsv，与 Typora 右键导出完全同一目录约定。
+- 只有用户明确需要便携渲染、独立 SVG 或自定义主题时，才显式 renderer=portable；它不复刻本机 Typora 皮肤/度量，不得把它冒充 Typora 同源结果。
 - 自定义页面/信息图：传 input=.html，mode=html，to=png|pdf|html；可加 selector 只截图中某个区域。
 - 位图参考稿、海报背景、创意视觉、照片风插画、需要 image-relay 的位图：mode=relay，传 prompt；可选 references 传参考图路径或 model/size。不要把流程或精确数据图只做成位图。
 
-默认把产物写到当前工作区 out/ 下；mermaid 分支会同时归档 .mmd 源、.svg 矢量、.html 和主输出。返回值里的 artifacts 是实际落盘证据，向用户报告 primaryPath 与可编辑源。`
+返回值的 artifacts 是实际落盘证据；报告 primaryPath、可编辑源和目录。Typora 同源模式不另存一份 SVG，不复制 Typora 源码，直接调用本地官方导出器，因此本机 Typora 升级后样式自动跟随。`
 
 export function createDrawingToolDefinition(defineTool) {
   if (typeof defineTool !== 'function') throw new TypeError('defineTool is required')
@@ -42,10 +44,13 @@ export function createDrawingToolDefinition(defineTool) {
     parameters: {
       input: { type: 'string', description: '输入文件路径（可相对当前工作区）：.mmd/.mermaid、含 mermaid 围栏的 .md、或 .html/.htm。relay 位图模式可省略。' },
       mode: { type: 'string', enum: ['auto', 'mermaid', 'html', 'relay'], description: '分支；默认 auto。流程等结构化图用 mermaid，页面用 html，位图参考用 relay。' },
-      to: { type: 'string', enum: ['png', 'svg', 'pdf', 'html'], description: '输出格式。mermaid 默认 png，但同时保留 svg/html/source；html 分支支持 png/pdf/html。' },
-      out: { type: 'string', description: '输出路径（相对当前工作区）。省略时为 out/<输入名>.<to>。' },
-      theme: { type: 'string', enum: ['paper', 'neutral', 'forest', 'dark', 'default', 'base'], description: 'Mermaid 主题，默认 paper（学术论文白底）。' },
-      title: { type: 'string', description: 'Mermaid 图题。' },
+      to: { type: 'string', enum: ['png', 'svg', 'pdf', 'html'], description: '输出格式。Mermaid 默认/优先 png（Typora 2×），Typora 同源只支持 png|pdf|html；svg 仅显式 renderer=portable 时可用。HTML 分支支持 png/pdf/html。' },
+      renderer: { type: 'string', enum: ['auto', 'typora', 'portable'], description: 'Mermaid 渲染器。省略=auto：有本机 Typora 自定义导出器就用 typora 同源；没有才回退 portable。要独立 SVG 或自定义主题必须显式 portable。' },
+      out: { type: 'string', description: 'portable Mermaid、HTML、relay 的单文件输出路径（相对当前工作区）。Typora 同源 Mermaid 请改用 out_dir；默认根为输入旁 mermaid-export。' },
+      out_dir: { type: 'string', description: 'Typora 同源 Mermaid 导出根目录（相对工作区）；默认 <输入所在目录>/mermaid-export。产物在其 png/ 等子目录，遵循 Typora。' },
+      index: { type: 'integer', description: 'Typora 同源 Mermaid 选择 Markdown 第几幅图，从 1 起，默认 1。' },
+      theme: { type: 'string', enum: ['paper', 'neutral', 'forest', 'dark', 'default', 'base'], description: '仅显式 renderer=portable 的自定义主题；Typora 同源固定本机 github.css，忽略该值并给 warning。' },
+      title: { type: 'string', description: '裸 .mmd 在同源模式转 Markdown 时的标题；Markdown 输入忽略。' },
       prompt: { type: 'string', description: 'relay 位图分支的完整提示词；只有位图参考/创意视觉才用它。' },
       references: { type: 'array', items: { type: 'string' }, description: 'relay 编辑/参考图路径列表（可选）。' },
       model: { type: 'string', description: 'relay 模型覆盖（可选，通常省略用默认）。' },
@@ -108,16 +113,24 @@ export function createDrawingToolDefinition(defineTool) {
       const references = Array.isArray(args.references) ? args.references.map(resolveFromCwd) : []
       const mode = args.mode || (args.prompt && !args.input ? 'relay' : 'auto')
       const to = args.to || 'png'
+      const renderer = args.renderer || 'auto'
+      const effectiveRenderer = renderer === 'auto' ? (resolveTyporaSetup().available ? 'typora' : 'portable') : renderer
       let out = resolveFromCwd(args.out)
-      if (!out) {
+      const outDir = resolveFromCwd(args.out_dir)
+      if (!out && !outDir) {
         if (mode === 'relay' || (!input && args.prompt)) out = path.join(baseCwd, 'out', `relay-${String(Date.now())}.png`)
-        else if (input) out = path.join(baseCwd, 'out', `${path.parse(input).name}.${to}`)
+        else if (input && (effectiveRenderer === 'portable' || mode === 'html' || /\.(?:html?|xhtml)$/iu.test(input))) out = path.join(baseCwd, 'out', `${path.parse(input).name}.${to}`)
+        // Typora Mermaid deliberately leaves out empty so renderDrawing uses
+        // <input directory>/mermaid-export, exactly like Typora's menu.
       }
       return await renderDrawing({
         input,
         mode,
         to,
         out,
+        outDir,
+        index: args.index,
+        renderer,
         theme: args.theme,
         title: args.title,
         prompt: args.prompt,

@@ -1,34 +1,32 @@
 # drawing-compat · 绘图兼容层
 
-> 一套让 **所有 AI Agent** 用同一个入口画图的兼容层：结构化图示优先输出可编辑的 Mermaid 矢量，页面与信息图走 HTML 渲染，原有的 `image-relay` 保留为位图参考分支。
+> 让不同 AI Agent 用同一个入口处理图：Mermaid 默认复用本机 Typora 的真实导出器，HTML 页面用 Chromium 导出，原有的 `image-relay` 保留为位图参考分支。
 
 仓库：<https://github.com/sdsdsssssdsd/dsh-drawing-compat>
 
-## 为什么需要它
+## 统一入口
 
-以前画图分散在三处：Typora 里的 Mermaid 渲染、浏览器里的 HTML、以及 `generate_image` / `image-relay` 的位图生成。对 AI 来说，每一处都要单独知道怎么调用；对用户来说，流程图拿到的常常是一张不可编辑的位图。
+- **DSH 宿主**：原生工具 `drawing_render`，由 `dsh-image-relay` 插件注册，与旧 relay 设置面板同包保留。
+- **其他 AI / CLI / 脚本**：`drawing-compat render <input> … --json`；或 `node packages/cli/bin/drawing-compat.mjs render … --json`。
+- **三条内容分支**：`mermaid`（结构化图示）、`html`（页面/信息图）、`relay`（生成式位图参考）。
+- **可编辑优先**：Mermaid 的原 `.mmd` / `.md` 与 HTML 的原 `.html` 是源；改源重跑。位图模型不替代结构图与精确数据图。
 
-v2.0.0 把三者并入同一个工程：
+## Mermaid：默认优先本机 Typora 同源
 
-1. **一个入口**：DSH 里的原生工具 `drawing_render`，其他宿主/脚本统一用 `drawing-compat render …`。两条路进入同一份 `renderDrawing` 实现。
-2. **三条内容分支**：`mermaid` / `html` / `relay`，按“用户要的是什么图”选择，而不是按工具品牌选择。
-3. **可编辑优先**：Mermaid 与 HTML 分支是源文件驱动，改源码再跑一条命令即可重出全部格式；PNG 只是预览。
-4. **所有 AI 都能发现**：同一份规则可以写入主流 Agent 宿主的全局技能/指令位置和本仓库适配文件，新会话就会默认按此路由。
-5. **旧 `image-relay` 全部迁入**：本地 OpenAI 兼容图像服务、插件、设置面板、凭据引用与 `drawing_render` 同在一个 CLI 包和一个 DSH 插件里。
+当前机器上的 Typora 在 `resources/mermaid-export-menu.js` 配置了导出项目根，菜单的“导出 Mermaid”调用其中的 `export_html_pdf.py`。本仓库的 `packages/cli/src/typora.js` 读取同一 ROOT/Python，把输入先交给**同一个导出器**，而不是仿画 Typora 样式。PNG 还要通过像素非白校验；纯白文件不算交付：
 
-## 三条分支
+| 项目 | Typora 同源默认行为 |
+| --- | --- |
+| 引擎 | `engine:"typora"`, `renderer:"typora-exact"`；Typora Mermaid 运行时与本地 `github.css` 决定实际样式和度量 |
+| 格式 | `png`（默认，2× 设备像素）、`pdf`（单图裁剪的矢量导出）、`html`（Typora 页面，内嵌 Mermaid 源码和运行时，打开后渲染为 SVG，不是磁盘上的静态 SVG） |
+| 多图 Markdown | `index` / `--index` 从 1 起，默认 1；一次一幅。要全部则逐个调用并给出各自 `out_dir` |
+| 默认产物目录 | 输入旁的 `mermaid-export/`，与 Typora 菜单相同；`out_dir` / `--out-dir` 指定其他根目录，`out` / `--out` 必须是目录，不是单个文件名 |
+| 输出结构 | `<root>/png/<name>@2x[-vN].png`、`<root>/<name>[-vN].pdf`、`<root>/<name>.html`、`_manifest.tsv`；`_fig/` 与 `_pdf/` 是 Typora 的工作文件/中间导出，版本号、归档规则由导出器管理 |
+| 不可用选项 | 独立 `svg` 返回 `TYPORA_FORMAT_UNSUPPORTED`；非 2× `scale` 返回 `TYPORA_FIXED_SCALE`；主题固定由 Typora/github.css 决定，其他 `theme` 仅 warning 并忽略 |
 
-| 分支 | 适合什么 | 输入 | 输出与可编辑性 |
-| --- | --- | --- | --- |
-| `mermaid` | 流程图、架构图、时序图、状态机、类图、ER、甘特、时间线、思维导图、桑基、雷达、C4 等 | `.mmd` / `.mermaid`，或带 ```` ```mermaid ```` 围栏的 Markdown；一个 Markdown 可以有多张 | 可编辑 `.mmd` 源 + `.svg` 矢量 + 离线 `.html`；主产物可选 `svg` / `pdf` / `png` / `html`。选 `png` 也同时保留源与矢量。 |
-| `html` | 自定义信息图、网页卡片、精确排版的数据展示、带样式的流程图 | `.html` | 源 `.html` 可直接改；导出整页或 `--selector` 指定区域为 PNG/PDF；要矢量可手写内联 SVG。 |
-| `relay` | 封面背景、氛围图、海报底图、位图参考稿、插画草稿、参考图改风格 | `--prompt`，可选 `--reference` | 经本机 `image-relay` 出 PNG/WebP/JPG 位图；不可编辑，不用于替代结构化矢量终稿。 |
+环境要求：Node ≥ 20；同源导出需要本机 Typora 的自定义导出项目及 Python（当前 `python` 可解析，配合 Pillow 做 PNG 白底检测）。发现顺序：`DRAWING_COMPAT_TYPORA_EXPORTER` / `DRAWING_COMPAT_TYPORA_ROOT` → Typora 安装的菜单脚本里 `ROOT`。Windows 可由注册表 App Paths 找到 Typora 安装。没有导出器，或同源 PNG 经校验为纯白时，`renderer=auto` 会转到便携实现重出并在 `warnings` + `fallback` 明示；`renderer=typora` 则报 `TYPORA_NOT_AVAILABLE` / `TYPORA_BLANK_OUTPUT` 等类型化错误，不替换结果。
 
-能力边界与实测矩阵见 [Mermaid 支持矩阵](docs/MERMAID-SUPPORT.md)。当前固定 Mermaid **12.4.1**，22 种图已实际渲染验证；新类别如果 Mermaid 上游支持，入口无需改路由即可渲染，失败会返回带类型的错误而不是假成功。
-
-## 一分钟上手
-
-环境：Node.js ≥ 20、npm；Mermaid / HTML 分支需要本机 Chrome 或 Edge（可用 `BROWSER` / `--browser` 指定路径）。Windows 已验证，浏览器发现逻辑也兼容常见 Linux/macOS 路径。
+### 最小示例
 
 ```powershell
 git clone https://github.com/sdsdsssssdsd/dsh-drawing-compat.git
@@ -36,190 +34,103 @@ cd dsh-drawing-compat
 npm install
 npm test
 
-# 统一入口：Mermaid 流程图 → 可编辑 SVG（同时归档源与 HTML）
-node packages\cli\bin\drawing-compat.mjs render examples\flow.mmd `
-  --mode mermaid --to svg --out out\flow.svg --theme paper `
-  --title "绘图兼容层路由" --json
+# 裸 .mmd → 输入旁的 mermaid-export/：Typora 同源 2× PNG + HTML，保留源
+node packages\cli\bin\drawing-compat.mjs render examples\flow.mmd --json
 
-# 同一份 Markdown 里 4 张图 → 一份 PDF + 4 份 SVG + 4 份 mmd 源 + 一份 HTML
-node packages\cli\bin\drawing-compat.mjs render examples\diagrams.md `
-  --to pdf --out out\diagrams.pdf --json
+# Markdown 第 2 幅 → PDF，指定根目录；仍有同次导出的 HTML
+node packages\cli\bin\drawing-compat.mjs render examples\diagrams.md --index 2 --to pdf --out-dir out\design --json
 
-# 体检：Mermaid 包、浏览器、离线 HTML 引擎、relay 可达性
-node packages\cli\bin\drawing-compat.mjs doctor --json
+# 也可把第 2 幅导出为 HTML
+node packages\cli\bin\drawing-compat.mjs render examples\diagrams.md --index 2 --to html --out-dir out\design-html --json
+
+npm run test:smoke
+npm run doctor
 ```
 
-实时聊天里需要发预览图时，把 `--to svg` 换成 `--to png --scale 2`；生成的 `out\flow.mmd` 与 `out\flow.svg` 仍是可编辑兄弟产物。PNG 不是唯一交付物。
+在 DSH 中参数对应 `input`、`mode:"mermaid"`、`to:"png"|"pdf"|"html"`、可选 `index`、`out_dir`。省略 `out` 与 `out_dir` 时写输入旁 `mermaid-export/`。省略 `to` 默认 PNG。`title` 仅用于给裸 `.mmd` 生成的临时 Markdown 加题，不修改原文件。原 `.mmd`/`.md` 是可编辑源；PNG/PDF/HTML 都可从同一源重出。
 
-工作区示例预览：
+### 显式便携引擎（非 Typora 同源）
 
-![Mermaid 流程图示例：统一入口三路分支](out/flow.png)
-
-> 示例 PNG 位于被 `.gitignore` 忽略的 `out/`；干净克隆里运行上面的命令即可复现。源在 [examples/flow.mmd](examples/flow.mmd)。
-
-### 让它成为一个命令
+仓库仍保留离线 Mermaid 12.4.1 + Chromium 的 `portable` 实现，给独立 SVG、自定义 `theme`/缩放、多图集合或 Typora 语法未覆盖的新图型使用；缺导出器或同源 PNG 纯白时，`auto` 也会回退到它。它**不**冒充 Typora 外观：显式选 `portable`，或由 `auto` 回退时在回执中写 `engine:"mermaid"`、`warnings` 与 `fallback`：
 
 ```powershell
-npm link
-drawing-compat --version
-drawing-compat doctor --json
+drawing-compat render examples\flow.mmd --renderer portable --to svg --out out\flow.svg --theme paper --json
 ```
 
-打包后：`npm pack --workspace drawing-compat` 可生成可安装 tarball；`dsh-image-relay` 也可单独 `npm pack --workspace dsh-image-relay`。
+便携路径产出 SVG/PNG/PDF/HTML 及兄弟源文件；`npm run validate:mermaid` 实测 `mermaid@12.4.1` 的 **29/29 个内置图库条目**通过，缺少 Typora 外接的 ZenUML。另一个容易高估的数字是 30：图库有 30 条样例，但显式 `renderer=typora` 的 PNG 逐张做白底像素审计后，只能收下 **27 张真实内容图 + 1 张 `info` 版本占位图**（138×66，回执 `ok:true, degraded:true`）；`mindmap` 的 3392×24560 与 ZenUML 的 3392×24560 都是纯白，不能算图。`mindmap` 现在报 `TYPORA_BLANK_OUTPUT`，默认 `auto` 实测可转便携重出真实彩色 PNG（1248×934）；ZenUML 在本机独立导出器加载不到 Typora 编辑器外带的渲染器，前置报 `TYPORA_ZENUML_UNAVAILABLE`，`auto` 同样不伪造成功。两个引擎的结果分开记录，详见 [Mermaid 支持矩阵](docs/MERMAID-SUPPORT.md)。
 
-## 一个入口，三条分支怎么选
+## HTML 与 relay 分支
 
-```mermaid
-flowchart LR
-    R["用户要一张图"] --> Q{"图的内容是什么？"}
-    Q -- "流程 / 架构 / 时序 / 状态 / 类 / ER / 时间线等" --> M["mermaid：写 .mmd 源并渲染"]
-    Q -- "自定义页面 / 信息图 / 精确布局" --> H["html：写 .html + CSS/SVG"]
-    Q -- "氛围 / 插画 / 位图参考 / 改参考风格" --> I["relay：prompt 或参考图"]
-    M --> E["可编辑 SVG / PDF / PNG + 源文件"]
-    H --> P["HTML 源 + 区域 PNG / PDF"]
-    I --> B["位图参考稿（不可编辑）"]
-```
-
-规则：
-
-- 有结构化图示语义就走 **Mermaid**；要更自由的版式与样式走 **HTML**；要生成式位图才走 **relay**。
-- Mermaid 新语法先在能力矩阵里确认，直接用统一入口试渲最小样例；成功就纳入可用类别。失败保留错误码，不退化成“假装画好了”，需要定制时走 HTML/CSS/SVG 手工布局。
-- 论文、报告的精确数据与结构不交给生成式位图模型画；relay 只定参考构图或做非科研装饰图。
-
-详细参数见 [架构与接口](docs/ARCHITECTURE.md)、完整 Agent 技能见 [skills/drawing-compat/SKILL.md](skills/drawing-compat/SKILL.md)。
-
-## 接入所有 AI：同一份规则，各处可发现
-
-在仓库根执行一次：
-
-```powershell
-npm run install:agents
-drawing-compat integrations --check
-```
-
-安装器只写带 `<!-- drawing-compat:start -->` / `<!-- drawing-compat:end -->` 标记的幂等块；已有指令文件先在同目录生成 `.bak-drawing-compat-<时间戳>` 备份，再追加或替换这个块，块外内容保持不动。重复执行不会重复追加，`--check` 有漂移会以非 0 退出。
-
-| 范围 | 写入位置 | 作用 |
+| 分支 | 输入 | 输出 |
 | --- | --- | --- |
-| 通用技能发现 | `~/.agents/skills/drawing-compat/SKILL.md` | 支持 Agent Skills 的宿主自动发现完整方法 |
-| DSH | `~/.dsh/skills/drawing-compat/SKILL.md` + `~/.dsh/AGENTS.md` | 新会话读技能与全局指令，知道原生工具 `drawing_render` 与通用 CLI |
-| Claude Code | `~/.claude/skills/drawing-compat/SKILL.md` + `~/.claude/CLAUDE.md` | Claude 的全局技能和全局规则 |
-| Codex | `~/.codex/skills/drawing-compat/SKILL.md` + `~/.codex/AGENTS.md` | Codex 全局技能与指令 |
-| Gemini CLI | `~/.gemini/skills/drawing-compat/SKILL.md` + `~/.gemini/GEMINI.md` | Gemini 全局规则 |
-| Cursor / Windsurf / Cline / Roo / Kiro | `~/.cursor/rules`、`~/.windsurf/rules`、`~/.clinerules`、`~/.roo/rules`、`~/.kiro/steering` | 编辑器 Agent 全局规则 |
-| 本仓库 | `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`.github/copilot-instructions.md` 及各自 rules 目录 | 任何打开本仓的 Agent 从项目内就能发现入口 |
+| `html` | `.html`/`.htm`；可加 `selector` 只导某区域，`width/height/scale/waitMs` 控制窗口 | `to=html` 归档源；`png`（默认整页）或 `pdf`（打印），同时保留源拷贝。该分支不走 Typora 目录 |
+| `relay` | `mode:"relay"` + `prompt`，可选 `references` / `model` / `size` / `quality` | 通过本机 `http://127.0.0.1:8747` 出位图；默认写工作区 `out/relay-<时间戳>.png`；仅用于插画/氛围/位图参考 |
 
-只写全局或只写项目：`npm run install:agents -- --global-only` / `--project-only`。写入其他主目录测试：`drawing-compat integrations --home <目录> --root <仓库> --check --json`。
+HTML 有明确 `mode=html` 或 `.html` 后缀便路由；否则 `.mmd/.mermaid/.md` 为 Mermaid。只给 prompt 时用 `mode=relay`。
 
-> “让所有 AI 知道”落地为：规则文件已写入各宿主约定发现的位置 + CLI 在 PATH 中 + 仓库根有 `AGENTS.md`/技能。已经打开的旧会话是否立即读取技能取决于宿主缓存；新会话默认生效。第三方闭源网页版无法被改本地文件影响，需要在其自定义指令/项目知识中粘贴同一规则块。
+## 回执、证据与限制
 
-## DSH 插件：原生 `drawing_render`
-
-`packages/dsh-image-relay` 同时包含：
-
-- 旧 `image-relay` 位图服务：`POST /v1/images/generations`、`POST /v1/images/edits`、`GET /v1/models`、`GET /healthz`，监听 `127.0.0.1:8747`；设置面板、凭据引用、多通道配置原样保留。
-- 新 `drawing_render` 工具：与 `generate_image` 同一个 DSH 插件生态，但由 `tools` 服务注册，是进入 `renderDrawing` 的原生入口。返回 `{ok, branch, engine, kind, format, primaryPath, artifacts, editable, …}`。
-
-工具参数（schema 由 `packages/dsh-image-relay/lib/drawing-tool.js` 定义）：
-
-| 参数 | 说明 |
-| --- | --- |
-| `input` | `.mmd` / `.mermaid` / 含 mermaid 围栏的 `.md` / `.html`，相对当前工作区解析；`mode=relay` 可省 |
-| `mode` | `auto`（默认）/ `mermaid` / `html` / `relay` |
-| `to` | `svg` / `png` / `pdf` / `html`；省略按输出后缀或分支默认 |
-| `out` | 输出路径；省略落在当前工作区 `out/` |
-| `theme` / `title` | Mermaid 主题（默认 `paper`）/图题 |
-| `scale` / `width` / `height` / `selector` / `waitMs` | 截图倍率与 HTML 区域渲染 |
-| `prompt` / `references` | 仅 relay：提示词与参考图路径数组；沿用已配置 relay 模型与凭据 |
-
-本机安装/更新 DSH 插件需要把插件链接进 profile 并重启 DSH（重启会中断当前会话，须先说明影响）。离线验证命令：
-
-```powershell
-npm test
-# 其中 drawing_render definition… 测试加载真实 @deepseek-ai/dsh-tools，
-# 验证 schema、workspace-relative 解析、工具 execute 真正产出 SVG/HTML/源。
-```
-
-卸载/回滚：本仓库不改上游 `@deepseek-ai/*` 文件；DSH profile 的链接修改前备份即可回退。未启用插件时其他宿主仍可用 CLI。
-
-### image-relay 配置
-
-配置在 `~/.dsh/profiles/<profile>/cordis.patch.yml`（`<profile>` 例如 `desktop`）覆盖：
-
-```yaml
-- id: image-relay
-  config:
-    enabled: true
-    baseUrl: https://api.zhangsan.shop
-    model: auto-image
-    credentialRef: DSH_IMAGE_RELAY_KEY
-    port: 8747
-    timeoutMs: 300000
-```
-
-密钥只放 `~/.dsh/.credentials.yaml` 的 `refs.DSH_IMAGE_RELAY_KEY`，或同名环境变量；仓库与配置里没有明文。`channelsJson` 可配置多通道（格式与原插件一致）。详细说明见 [packages/dsh-image-relay/README.md](packages/dsh-image-relay/README.md)。
-
-## 回执与产物
-
-`renderDrawing` 返回统一结构，CLI `--json` 直接输出：
+CLI `--json` 与 DSH 工具返回同一套结构。Typora 成功回执示例：
 
 ```json
 {
   "ok": true,
   "branch": "mermaid",
-  "engine": "mermaid",
-  "format": "svg",
-  "primaryPath": "E:\\绘图兼容层\\out\\evidence.svg",
+  "kind": "mermaid",
+  "engine": "typora",
+  "renderer": "typora-exact",
+  "format": "png",
+  "vector": false,
   "editable": true,
+  "primaryPath": "<输入目录>\\mermaid-export\\png\\flow@2x-v2.png",
+  "outputDir": "<输入目录>\\mermaid-export",
   "artifacts": [
-    {"role": "primary", "path": "…\\out\\evidence.svg", "bytes": 21418},
-    {"role": "html", "path": "…\\out\\evidence.html", "bytes": 23880},
-    {"role": "source", "path": "…\\out\\evidence.mmd", "bytes": 413}
-  ]
+    {"role": "primary", "path": "…@2x-v2.png", "bytes": 49525},
+    {"role": "html", "path": "…\\flow.html", "bytes": 133313},
+    {"role": "source", "path": "…\\flow.mmd", "bytes": 413}
+  ],
+  "typora": {"sameExporterAsTyporaMenu": true, "theme": "github.css", "pngScale": 2}
 }
 ```
 
-- Mermaid 单图 `to=svg`：`primary` 是 SVG，另有 `html`、`source`。`to=png` / `pdf` 时另有独立 `svg`、`html`、`source`。
-- 多图：编号 `-01`… 的源与 SVG、集合 HTML、集合 PDF/PNG 为主产物；`diagrams[]` 提供每图 `diagramType`、`width`、`height`、`sourceLines`。
-- HTML 分支：`to=png|pdf` 时主产物是截图/打印件，另有 `source` 是原 HTML 拷贝；`to=html` 主产物是 HTML。
-- 所有产物路径为绝对路径；输入相对路径按调用时 cwd（DSH 工具按工作区）解析。
+实际字段以回执为准。模型不保证每次都新增版本号；目录名/文件名由 Typora 自身决定。PNG 是可重导出的位图交付物，不是矢量；`editable:true` 指保留 Mermaid 源。HTML 同源导出是活页面，须打开后由 Typora 内嵌运行时渲染。
 
-## 工程结构
+错误为类型化对象（`error.code/details`）：无 Typora、Python 不可用、导出失败或超时、产物缺失、索引越界、格式/缩放不支持、输出路径不是目录等都不会伪装成功。环境体检 `drawing-compat doctor --json` 报 `typora.available/root/exporter/python`、`mermaidBackend` 与 relay 状态；relay `/healthz` HTTP 200 只说明服务可达，不代表已实际付费生图。
+
+## 让各 AI 发现统一入口
+
+`npm run install:agents` 由 `packages/cli/scripts/install-integrations.mjs` 把同一规则块和技能写入 DSH、Claude Code、Codex、Gemini CLI、Cursor、Windsurf、Cline、Roo、Kiro 以及通用 `~/.agents/skills`；本仓库的代理适配文件也从同一源生成。已有指令文件先在原目录备份为 `.bak-drawing-compat-<时间戳>`；重复运行幂等，`npm run agents:check` / `drawing-compat integrations --check --json` 检漂移。只写全局或项目用 `--global-only` / `--project-only`。
+
+这项机制提供文件发现与统一指令，不等于每个第三方客服或闭源网页版已自动读取；已打开会话是否刷新技能取决于宿主缓存。真实调用证据需要检查具体宿主、工具回执和落盘产物。
+
+## DSH 插件与迁移
+
+`packages/dsh-image-relay` 是兼容保留原包名与 relay 端点的 DSH 插件：
+
+- `POST /v1/images/generations`、`POST /v1/images/edits`、`GET /v1/models`、`GET /healthz`、`:8747`、设置面板、多通道与凭据引用均保留。
+- `lib/drawing-tool.js` 用真实 `@deepseek-ai/dsh-tools` `defineTool` 注册 `drawing_render`，输入 `input/mode/to/renderer/index/out/out_dir/theme/title/scale/width/height/selector/wait_ms/prompt/references/...`；从工作区解析相对路径并调用同一核心库。
+- 安装到 DSH profile 时让插件依赖指向本仓库包；修改宿主配置/重载按宿主约定执行。`doctor` 可核对在线工具与版本，但在线状态、工具表与一次真实调用的回执是不同证据。
+
+凭据只从既有 DSH 配置/环境引用读取，不进仓库。详见 [插件 README](packages/dsh-image-relay/README.md)。
+
+## 工程与验证
 
 ```text
-drawing-compat/
-├─ packages/
-│  ├─ cli/                     # npm 包 drawing-compat
-│  │  ├─ bin/drawing-compat.mjs
-│  │  ├─ src/{render,detect,browser,doctor,html,relay,themes,errors}.js
-│  │  ├─ scripts/install-integrations.mjs
-│  │  └─ test/*.test.mjs
-│  └─ dsh-image-relay/         # DSH 插件：旧 relay + 新 drawing_render
-│     ├─ lib/{index,server,client,drawing-tool}.js
-│     ├─ cordis.patch.yml
-│     ├─ README.md / INSTALL.md
-│     └─ test/drawing-tool.test.mjs
-├─ skills/drawing-compat/SKILL.md   # 所有宿主共享的方法论
-├─ examples/{flow.mmd,diagrams.md}
-├─ docs/{ARCHITECTURE.md,MERMAID-SUPPORT.md}
-└─ scripts/validate-mermaid-matrix.mjs
+packages/cli/                    npm 包 drawing-compat：render/detect/doctor/relay/integrations
+packages/cli/src/typora.js       本机 Typora 导出器的同源桥
+packages/cli/src/render.js       统一路由；便携 Mermaid、HTML、relay
+packages/dsh-image-relay/        DSH 插件：旧 relay + drawing_render
+skills/drawing-compat/SKILL.md   所有宿主共享的使用规则
+docs/ARCHITECTURE.md             架构与回执契约
+docs/MERMAID-SUPPORT.md          便携矩阵与 Typora 同源差异
+scripts/validate-mermaid-matrix.mjs   便携引擎矩阵（29 内置通过，1 外接不支持）
+scripts/validate-typora-matrix.mjs    Typora 同源按需实测（30 个样例）
 ```
 
-## 测试与可复现验证
+- `npm test`：检测/错误、真实 Chromium 便携路径、真实 Typora 导出集成（PNG 与直接调用导出器逐字节对照、PDF、HTML、固定目录与类型化错误）、HTML、relay mock、安装器幂等性/备份、真实 DSH tool schema/execute。
+- `npm run test:smoke`：本机 Typora 可用时走默认同源 PNG 并验证魔数/尺寸/目录；无 Typora 才走便携 SVG 并说明回退。
+- `npm run validate:mermaid`：便携路径 29 个内置图类实际渲染；`zenuml` 单列为外部不支持。
+- `npm run validate:typora -- --out out/typora-matrix`：显式同源路径按需审计 30 条样例，检查 PNG 魔数、尺寸、新产物及非白像素；纯白/外接不可用是失败，`info` 占位只能降级成功。耗时约数分钟；可用 `--id info`、`--id mindmap`、`--id zenuml` 单测。
+- relay 自动测试只走本地 mock，不调用付费生图；真实 relay 仅健康探测。
 
-```powershell
-npm test                  # 16 个用例：Mermaid 多格式、HTML、relay、安装器、DSH 工具
-npm run test:smoke        # 真实端到端冒烟，生成 SVG 并检查 relay 健康状况
-node scripts/validate-mermaid-matrix.mjs   # 22 类 Mermaid 实际渲染矩阵，全部输出到 out/matrix/
-npm run doctor
-```
-
-测试不会真正调用付费生图：relay 分支用本地 mock HTTP 服务器验证 `generate`（base64→文件）与 `edits`（multipart 参考图）路径；真实 relay 只做健康检查。Mermaid / HTML 测试真实启动本机 Chromium 渲染，不是字符串快照。
-
-## License 与来源
-
-本仓库以 MIT 许可发布（见 [LICENSE](LICENSE)）。`packages/dsh-image-relay` 的旧位图 relay、设置面板与凭据逻辑来自本机已有的 `image-relay` 插件工程，迁入后保持原功能；Mermaid、Playwright 等第三方依赖遵循各自许可，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-
-## 友链式声明：这不是“又一个图像模型”
-
-drawing-compat 不训练模型、不替代 Mermaid 或 Chromium。它是一个路由、渲染、归档、可发现性层：把已经好用的图（Typora-style Mermaid、HTML）变成任何 AI 都能稳定调用的工具，把不擅长画精确结构的位图模型留在它该在的参考稿车道上。
+许可证与第三方来源见 [LICENSE](LICENSE) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

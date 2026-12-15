@@ -18,6 +18,9 @@ test('drawing_render definition maps parameters and resolves workspace-relative 
   assert.match(def.description, /relay/i)
   assert.ok(def.parameters?.properties?.input)
   assert.ok(def.parameters.properties.mode.enum.includes('relay'))
+  assert.ok(def.parameters.properties.renderer.enum.includes('portable'))
+  assert.ok(def.parameters.properties.out_dir)
+  assert.ok(def.parameters.properties.index)
 
   let registered = null
   const dispose = await registerDrawingTool({ register(d) { registered = d; return () => {} } }, console)
@@ -30,7 +33,7 @@ test('drawing_render definition maps parameters and resolves workspace-relative 
     // Relative output must resolve against the session workspace, not process.cwd().
     const rel = path.relative(root, path.join(dir, 'native.svg'))
     const result = await registered.execute(
-      { input: 'examples/flow.mmd', out: rel, to: 'svg', theme: 'paper' },
+      { input: 'examples/flow.mmd', out: rel, to: 'svg', renderer: 'portable', theme: 'paper' },
       { agent: { session: { header: { cwd: root } } } },
     )
     assert.equal(result.ok, true)
