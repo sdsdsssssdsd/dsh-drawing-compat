@@ -1,0 +1,17 @@
+node_modules/
+*.log
+*.bak
+*.bak-*
+.DS_Store
+Thumbs.db
+dist/
+out/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+consult/
+.dsh-progress/
+*.cpuprofile
+1.md

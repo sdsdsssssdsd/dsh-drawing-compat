@@ -1,0 +1,54 @@
+{
+  "name": "dsh-image-relay",
+  "version": "2.0.0",
+  "description": "DSH 绘图兼容层插件：保留 OpenAI 兼容的 image-relay 位图分支，并新增 drawing_render 统一入口（Mermaid 可编辑矢量 / HTML / relay）。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "INSTALL.md"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "image",
+    "openai-compatible",
+    "relay",
+    "mermaid",
+    "diagram",
+    "drawing"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [],
+      "external": [
+        "react"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": ">=0.3.0",
+    "@deepseek-ai/schemastery": ">=3.18.4 <4"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "dsh-drawing-compat",
+  "version": "2.0.0",
+  "description": "One drawing-compatibility layer for AI agents: editable Mermaid/HTML diagrams first, image-relay for raster references, plus a DSH host plugin.",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/cli",
+    "packages/dsh-image-relay"
+  ],
+  "scripts": {
+    "test": "node --test packages/cli/test/detect.test.mjs packages/cli/test/render.test.mjs packages/cli/test/relay.test.mjs packages/cli/test/integrations.test.mjs packages/dsh-image-relay/test/drawing-tool.test.mjs",
+    "test:smoke": "node packages/cli/test/smoke.mjs",
+    "doctor": "node packages/cli/bin/drawing-compat.mjs doctor",
+    "validate:mermaid": "node scripts/validate-mermaid-matrix.mjs",
+    "install:agents": "node packages/cli/bin/drawing-compat.mjs integrations",
+    "agents:check": "node packages/cli/bin/drawing-compat.mjs integrations --check"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

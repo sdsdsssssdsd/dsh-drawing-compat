@@ -1,0 +1,11 @@
+flowchart LR
+    A["用户请求"] --> B{"是否需要流程或结构图？"}
+    B -- "是" --> C["统一入口 · drawing-compat"]
+    C --> D["mermaid 分支：可编辑矢量"]
+    C --> E["html 分支：页面/信息图"]
+    C --> F["relay 分支：位图参考稿"]
+    D --> G["交付 SVG / HTML / PDF / PNG"]
+    E --> G
+    F --> H["仅作视觉参考"]
+    G --> I["改源文件后重跑"]
+    I --> C

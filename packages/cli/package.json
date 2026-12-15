@@ -1,0 +1,27 @@
+{
+  "name": "drawing-compat",
+  "version": "2.0.0",
+  "description": "Unified renderer for editable Mermaid/HTML diagrams and image-relay raster references.",
+  "type": "module",
+  "bin": {
+    "drawing-compat": "./bin/drawing-compat.mjs"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./render": "./src/render.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "assets",
+    "scripts"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "mermaid": "12.4.1",
+    "playwright-core": "1.66.0"
+  },
+  "license": "MIT"
+}

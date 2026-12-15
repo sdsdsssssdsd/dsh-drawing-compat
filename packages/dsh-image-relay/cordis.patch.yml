@@ -1,0 +1,12 @@
+# dsh-image-relay bundle patch：一行装配进 profile。
+# host 半（lib/index.js）在 127.0.0.1:8747 起兼容层，把标准 OpenAI 图像接口
+# 翻译成中转站唯一支持的 /v1/chat/completions；API key 走凭据引用。
+- insert:
+    - id: image-relay
+      name: dsh-image-relay
+      config:
+        enabled: true
+        baseUrl: https://api.zhangsan.shop
+        model: auto-image
+        credentialRef: DSH_IMAGE_RELAY_KEY
+        port: 8747
